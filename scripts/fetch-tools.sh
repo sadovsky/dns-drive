@@ -29,4 +29,21 @@ if [ ! -x "$TOOLS/abuild/root/usr/bin/gcc" ]; then
     cp /etc/resolv.conf "$TOOLS/abuild/root/etc/resolv.conf"
     "$ROOT/scripts/alpine-build.sh" apk add --no-cache build-base linux-headers
 fi
+
+# 32-bit pieces: the kernel for the in-browser emulator (v86 is 32-bit only)
+# and a build root for a 32-bit busybox, which runs on both kernels.
+A32="$TOOLS/alpine32"
+mkdir -p "$A32/kernel" "$TOOLS/abuild-x86/root"
+version32() {
+    curl -fsSL "$MIRROR/main/x86/APKINDEX.tar.gz" | tar -xzO APKINDEX | awk -v RS= -v p="$1" '$0 ~ "(^|\n)P:" p "\n"' | sed -n 's/^V://p'
+}
+if [ ! -f "$A32/kernel/boot/vmlinuz-virt" ]; then
+    curl -fsSL "$MIRROR/main/x86/linux-virt-$(version32 linux-virt).apk" | tar -xz -C "$A32/kernel" 2>/dev/null
+fi
+if [ ! -x "$TOOLS/abuild-x86/root/usr/bin/gcc" ]; then
+    file="$(curl -fsSL "$MIRROR/releases/x86/latest-releases.yaml" | sed -n 's/^ *file: \(alpine-minirootfs-.*\)$/\1/p' | head -1)"
+    curl -fsSL "$MIRROR/releases/x86/$file" | tar -xz -C "$TOOLS/abuild-x86/root" 2>/dev/null || true
+    cp /etc/resolv.conf "$TOOLS/abuild-x86/root/etc/resolv.conf"
+    ALPINE_ARCH=x86 "$ROOT/scripts/alpine-build.sh" apk add --no-cache build-base linux-headers
+fi
 echo "tools ready in $TOOLS"

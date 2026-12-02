@@ -83,7 +83,10 @@ class VM:
                 return
             if self.proc.poll() is not None:
                 break
-        raise SystemExit("VM did not reach a prompt")
+        tail = self.seen[-400:].decode("utf8", "replace")
+        self.proc.kill()
+        subprocess.run(["pkill", "-f", "[q]emu-system-x86_64"])
+        raise SystemExit("VM did not reach a prompt; last output:\n" + tail)
 
     def run(self, command, hold=1.8):
         self.wait_prompt()
@@ -147,8 +150,8 @@ def record():
     vm.run("cat /tmp/x")
     vm.finish("exit")
 
-    title("3. Busybox, split across 114 TXT records",
-          "The same idea with a real shell, vi, grep, wget: p0, p1, ... p113 under one name.")
+    title("3. Busybox, split across more than a hundred TXT records",
+          "The same idea with a real shell, vi, grep, wget: p0, p1, p2 ... under one name.")
     host("dig +short +tcp TXT %s @1.1.1.1" % BUSYBOX_RECORD)
     vm = VM("SERVER=tcp://1.1.1.1:53 RECORD=%s scripts/run-qemu.sh" % BUSYBOX_RECORD, "#",
             SERVER="tcp://1.1.1.1:53", RECORD=BUSYBOX_RECORD)

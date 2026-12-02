@@ -4,7 +4,9 @@
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 PART="${PART:-2200}"     # characters of TXT content per record (Cloudflare refuses ~2,600)
-"$ROOT/scripts/alpine-build.sh" /src/multi/build.sh
+# Built 32-bit: it runs on the 64-bit kernel too, and the in-browser emulator
+# can only run 32-bit code.
+ALPINE_ARCH=x86 "$ROOT/scripts/alpine-build.sh" /src/multi/build.sh
 M="$BUILD/multi-root"
 rm -rf "$M"
 mkdir -p "$M"/{bin,dev,proc,sys,tmp,root,etc}

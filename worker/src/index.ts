@@ -85,13 +85,16 @@ export default {
     // RFC 8484 section 5.1: a response may be cached by HTTP for no longer
     // than its smallest TTL. Signed and failed exchanges are never cached.
     const cacheable = request.method !== "POST" && reply.maxAge !== null;
-    return new Response(reply.bytes, {
-      headers: {
-        "content-type": DNS_MESSAGE,
-        "content-length": String(reply.bytes.length),
-        "cache-control": cacheable ? `max-age=${reply.maxAge}` : "no-store",
-      },
-    });
+    const headers: Record<string, string> = {
+      "content-type": DNS_MESSAGE,
+      "content-length": String(reply.bytes.length),
+      "cache-control": cacheable ? `max-age=${reply.maxAge}` : "no-store",
+    };
+    // Let web pages read the zone (the browser demo fetches its kernel this
+    // way). Only GET: a cross-origin POST, which is how updates arrive, is
+    // not allowed from a browser.
+    if (request.method !== "POST") headers["access-control-allow-origin"] = "*";
+    return new Response(reply.bytes, { headers });
   },
 } satisfies ExportedHandler<Env>;
 

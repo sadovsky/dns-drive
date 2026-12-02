@@ -1,0 +1,194 @@
+// dnsboot.js: the browser's version of the boot loader. It fetches a Linux
+// kernel and a root filesystem out of DNS TXT records, using nothing but
+// DNS-over-HTTPS queries, and starts them in the v86 emulator.
+
+import { V86 } from "./vendor/libv86.mjs";
+
+const PARTS_MAGIC = "dnsdrive-parts=";
+const config = window.DNSDRIVE_CONFIG;
+const stats = { queries: 0, bytes: 0 };
+
+// ---- DNS wire format ---------------------------------------------------------
+
+function base64url(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** A standard query for the TXT record set at `name`. */
+function txtQuery(name) {
+  const out = [0, 0, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]; // id 0, as RFC 8484 suggests
+  for (const label of name.split(".").filter(Boolean)) {
+    out.push(label.length, ...new TextEncoder().encode(label));
+  }
+  out.push(0, 0, 16, 0, 1);
+  return new Uint8Array(out);
+}
+
+function skipName(msg, pos) {
+  for (;;) {
+    const len = msg[pos];
+    if ((len & 0xc0) === 0xc0) return pos + 2;
+    pos += 1 + len;
+    if (len === 0) return pos;
+  }
+}
+
+/** The payload of the first TXT record in a response: its strings joined. */
+function txtAnswer(msg) {
+  const answers = (msg[6] << 8) | msg[7];
+  if (msg.length < 12 || (msg[3] & 0x0f) !== 0 || answers === 0) return null;
+  let pos = skipName(msg, 12) + 4;
+  for (let i = 0; i < answers; i++) {
+    pos = skipName(msg, pos);
+    const type = (msg[pos] << 8) | msg[pos + 1];
+    const rdlen = (msg[pos + 8] << 8) | msg[pos + 9];
+    const rdata = msg.subarray(pos + 10, pos + 10 + rdlen);
+    pos += 10 + rdlen;
+    if (type !== 16) continue;
+    const out = new Uint8Array(rdlen);
+    let n = 0;
+    for (let p = 0; p < rdata.length; p += 1 + rdata[p]) {
+      out.set(rdata.subarray(p + 1, p + 1 + rdata[p]), n);
+      n += rdata[p];
+    }
+    return out.subarray(0, n);
+  }
+  return null;
+}
+
+async function txt(server, name) {
+  const url = `${server}?dns=${base64url(txtQuery(name))}`;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      stats.queries++;
+      const response = await fetch(url, { headers: { accept: "application/dns-message" } });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const answer = txtAnswer(new Uint8Array(await response.arrayBuffer()));
+      if (!answer) throw new Error(`no TXT record at ${name}`);
+      stats.bytes += answer.length;
+      return answer;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 300 << attempt));
+    }
+  }
+}
+
+/**
+ * A payload stored at `name`: one record, or an index record
+ * ("dnsdrive-parts=N") pointing at p0.NAME .. p(N-1).NAME.
+ */
+async function fetchPayload({ server, name }, onProgress) {
+  const index = await txt(server, name);
+  const text = new TextDecoder().decode(index.subarray(0, 64));
+  if (!text.startsWith(PARTS_MAGIC)) return index;
+  const count = parseInt(text.slice(PARTS_MAGIC.length), 10);
+  const parts = new Array(count);
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < count) {
+      const i = next++;
+      parts[i] = await txt(server, `p${i}.${name}`);
+      onProgress(++done, count);
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+/** Hosted DNS only stores text, so images there are base64. */
+function decodeImage(bytes) {
+  const isXz = bytes[0] === 0xfd && bytes[1] === 0x37;
+  const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
+  if (isXz || isGzip) return bytes;
+  return Uint8Array.from(atob(new TextDecoder().decode(bytes).trim()), (c) => c.charCodeAt(0));
+}
+
+// ---- Page --------------------------------------------------------------------
+
+const term = new Terminal({
+  fontFamily: '"DejaVu Sans Mono", "Cascadia Mono", Menlo, Consolas, monospace',
+  fontSize: 14,
+  cursorBlink: true,
+  theme: { background: "#0d1117", foreground: "#c9d1d9", cursor: "#8b949e" },
+});
+const fit = new FitAddon.FitAddon();
+term.loadAddon(fit);
+term.open(document.getElementById("terminal"));
+fit.fit();
+addEventListener("resize", () => fit.fit());
+
+const button = document.getElementById("boot");
+const counters = document.getElementById("counters");
+const host = (url) => new URL(url).host;
+const kib = (n) => `${Math.round(n / 1024).toLocaleString()} KiB`;
+const showStats = () => {
+  counters.textContent = `${stats.queries.toLocaleString()} DNS queries · ${kib(stats.bytes)} received`;
+};
+
+term.write(
+  "\x1b[1;36mLinux from DNS, in your browser\x1b[0m\r\n\r\n" +
+    `  kernel   ${config.kernel.name}\r\n           via ${host(config.kernel.server)}\r\n` +
+    `  userland ${config.root.name}\r\n           via ${host(config.root.server)}\r\n\r\n` +
+    "Press \x1b[1mBoot\x1b[0m. Every byte of the system arrives as DNS TXT records;\r\n" +
+    "open the browser's network panel to watch the queries go by.\r\n",
+);
+
+async function download(label, source) {
+  const line = (text) => term.write(`\r\x1b[2Kdnsboot.js: ${label}: ${text}`);
+  line("looking up the index record");
+  const bytes = await fetchPayload(source, (done, count) => {
+    line(`${done}/${count} records`);
+    showStats();
+  });
+  line(`${kib(bytes.length)} from ${source.name}\r\n`);
+  showStats();
+  return bytes;
+}
+
+async function boot() {
+  button.disabled = true;
+  button.textContent = "Booting…";
+  term.write("\r\n");
+  const started = performance.now();
+  try {
+    const kernel = await download("kernel", config.kernel);
+    const root = decodeImage(await download("userland", config.root));
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    term.write(`dnsboot.js: ${stats.queries} DNS queries in ${seconds} s; starting Linux in the emulator\r\n\r\n`);
+
+    const emulator = new V86({
+      wasm_path: "vendor/v86.wasm",
+      bios: { url: "vendor/seabios.bin" },
+      vga_bios: { url: "vendor/vgabios.bin" },
+      bzimage: { buffer: kernel.buffer.slice(kernel.byteOffset, kernel.byteOffset + kernel.byteLength) },
+      initrd: { buffer: root.buffer.slice(root.byteOffset, root.byteOffset + root.byteLength) },
+      cmdline: "console=ttyS0 loglevel=3", // the emulated BIOS trips harmless ACPI errors
+      memory_size: 256 * 1024 * 1024,
+      disable_keyboard: true,
+      disable_mouse: true,
+      autostart: true,
+    });
+    emulator.add_listener("serial0-output-byte", (byte) => term.write(Uint8Array.of(byte)));
+    term.onData((data) => emulator.serial0_send(data));
+    term.focus();
+    button.textContent = "Running";
+    window.dnsdriveEmulator = emulator; // for poking at it from the console
+  } catch (error) {
+    term.write(`\r\n\x1b[1;31mdnsboot.js: ${error.message}\x1b[0m\r\n`);
+    button.disabled = false;
+    button.textContent = "Try again";
+  }
+}
+
+button.addEventListener("click", boot);
+if (new URLSearchParams(location.search).has("autoboot")) boot();

@@ -1,0 +1,36 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: #0d1117;
+  color: #c9d1d9;
+  font: 14px/1.4 "DejaVu Sans Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #21262d;
+  flex-wrap: wrap;
+}
+header strong { color: #56d4dd; font-weight: 700; }
+#counters { color: #8b949e; margin-left: auto; font-variant-numeric: tabular-nums; }
+button {
+  font: inherit;
+  font-weight: 700;
+  color: #0d1117;
+  background: #7ee787;
+  border: 0;
+  border-radius: 4px;
+  padding: 5px 14px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: #a2f2a9; }
+button:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+button:disabled { background: #30363d; color: #8b949e; cursor: default; }
+#terminal { flex: 1; min-height: 0; padding: 8px 4px 4px 10px; }
+footer { padding: 6px 12px; border-top: 1px solid #21262d; color: #8b949e; font-size: 12px; }
+footer a { color: #79c0ff; }

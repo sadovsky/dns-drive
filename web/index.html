@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dns-drive: Linux from DNS, in your browser</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vendor/xterm.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong>dns-drive</strong>
+  <button id="boot" type="button">Boot</button>
+  <span id="counters" aria-live="polite">0 DNS queries</span>
+</header>
+<main id="terminal" aria-label="Linux terminal"></main>
+<footer>
+  A 32-bit Linux kernel and BusyBox, fetched as DNS TXT records over DNS-over-HTTPS and run in the
+  <a href="https://github.com/copy/v86" target="_blank" rel="noopener">v86</a> emulator. Nothing is installed; the VM has no network.
+</footer>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="config.js"></script>
+<script type="module" src="dnsboot.js"></script>
+</body>
+</html>

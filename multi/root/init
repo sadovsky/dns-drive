@@ -3,5 +3,10 @@
 # than shipping them in the archive) and hand over to busybox init.
 /bin/busybox mkdir -p /sbin /usr/bin /usr/sbin /root /tmp /etc
 /bin/busybox --install -s
+# When this image is the initramfs itself (the browser demo), nothing has
+# mounted these yet; after the usual first stage they are already there.
+[ -e /proc/self ] || mount -t proc proc /proc
+[ -e /sys/kernel ] || mount -t sysfs sys /sys
+[ -e /dev/console ] && [ -e /dev/null ] && [ -e /dev/ttyS0 ] || mount -t devtmpfs dev /dev
 hostname dnslinux
 exec /sbin/init

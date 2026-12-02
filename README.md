@@ -17,6 +17,31 @@ server that runs on Cloudflare Workers.
 ([docs/demo.mp4](docs/demo.mp4) is the same recording as video. There is a
 write-up at [manvsmidi.com/projects/dns-drive](https://manvsmidi.com/projects/dns-drive/).)
 
+## In a browser
+
+`web/` is the same idea with nothing to install. A page of JavaScript acts as
+the boot loader: it fetches a 32-bit kernel and the BusyBox image out of TXT
+records using only DNS-over-HTTPS queries (about 250 of them, 8 MB), then
+runs them in [v86](https://github.com/copy/v86), an x86 emulator compiled to
+WebAssembly. In the browser's network panel every request is a DNS lookup.
+
+![Linux booted from DNS in a browser tab](docs/browser.png)
+
+- The kernel comes from the Worker, which allows cross-origin reads (GET
+  only). The userland can come from any hosted zone through a public DoH
+  resolver such as `cloudflare-dns.com`.
+- v86 emulates 32-bit x86 only, so the BusyBox image is built 32-bit. The
+  same image also runs under the 64-bit kernel in QEMU.
+- The VM in the browser has no network, and the page is read-only: a
+  signing key in a web page would be a key for everyone.
+
+```sh
+cp web/config.example.js web/config.js      # point it at your Worker and zone
+$DNSDRIVE put --server $W --zone $ZONE --name kernel32.$ZONE --parts 60000 \
+    tools/alpine32/kernel/boot/vmlinuz-virt
+(cd web && python3 -m http.server 8090)     # then open http://127.0.0.1:8090/
+```
+
 ## Four ways to put Linux in DNS
 
 | | Where the system lives | Size | Writable | DNS server needed |
@@ -24,7 +49,7 @@ write-up at [manvsmidi.com/projects/dns-drive](https://manvsmidi.com/projects/dn
 | **Disk** | ext4 image, one TXT record per 16 KiB chunk | 64 MiB disk, about 560 records | yes, via RFC 2136 | one you control (BIND, or the Worker here) |
 | **Record** | one TXT record with raw binary data | 57 KB of a 65,535-byte maximum | no | one that allows full-size records |
 | **Shell** | one plain-text TXT record | 2,280 characters | no | any hosted DNS, read through any resolver |
-| **Parts** | plain-text TXT records `p0.NAME`, `p1.NAME`, ... | 114 records of 2,200 characters | no | any hosted DNS, read through any resolver |
+| **Parts** | plain-text TXT records `p0.NAME`, `p1.NAME`, ... | 117 records of 2,200 characters | no | any hosted DNS, read through any resolver |
 
 - **Disk** runs Alpine with a persistent root: `apk add` works, files survive
   a reboot, and `sync` returns only when the DNS server has acknowledged every
@@ -301,6 +326,7 @@ zone its owner controls.
 | `client/` | `dnsdrive`: wire format, UPDATE, TSIG, NBD block device, DoH proxy |
 | `worker/` | the DNS server for Cloudflare Workers |
 | `loader/` | `dnsboot.efi`: UEFI program that loads the kernel and initramfs from DNS |
+| `web/` | the browser demo: a DNS-over-HTTPS boot loader in JavaScript, plus v86 |
 | `boot/` | the initramfs `init` |
 | `rootfs-overlay/` | files added to Alpine for the Disk version |
 | `single/` | Record userland: sash plus a small init |
