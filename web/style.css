@@ -17,11 +17,44 @@ header {
   flex-wrap: wrap;
 }
 header strong { color: #56d4dd; font-weight: 700; }
-#serial { color: #8b949e; font-variant-numeric: tabular-nums; cursor: help; }
-#serial b { color: #e3b341; }
-#serial.tick b { color: #ffffff; text-shadow: 0 0 8px #e3b341; }
-@media (prefers-reduced-motion: no-preference) { #serial b { transition: color 0.8s, text-shadow 0.8s; } }
-#counters { color: #8b949e; margin-left: auto; font-variant-numeric: tabular-nums; }
+header .hint { color: #8b949e; margin-left: auto; }
+#panes { flex: 1; min-height: 0; display: flex; }
+aside {
+  width: 320px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid #21262d;
+  font-size: 12px;
+}
+aside h2 {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #8b949e;
+  border-bottom: 1px solid #21262d;
+}
+#log { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 4px 10px; list-style: none; }
+#log li { display: flex; gap: 8px; white-space: nowrap; }
+#log .kind { color: #56d4dd; font-weight: 700; flex: none; }
+#log .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#log .size { color: #8b949e; flex: none; font-variant-numeric: tabular-nums; }
+#log .idle { color: #8b949e; }
+#totals { margin: 0; padding: 8px 10px; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; border-top: 1px solid #21262d; }
+#totals dt { color: #8b949e; }
+#totals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#queries { color: #56d4dd; font-weight: 700; }
+#serial-label { cursor: help; }
+#serial { color: #e3b341; font-weight: 700; }
+#serial.tick { color: #ffffff; text-shadow: 0 0 8px #e3b341; }
+@media (prefers-reduced-motion: no-preference) { #serial { transition: color 0.8s, text-shadow 0.8s; } }
+@media (max-width: 760px) {
+  #panes { flex-direction: column; }
+  aside { width: auto; height: 34%; border-left: 0; border-top: 1px solid #21262d; }
+  header .hint { display: none; }
+}
 button {
   font: inherit;
   font-weight: 700;
@@ -35,6 +68,6 @@ button {
 button:hover:not(:disabled) { background: #a2f2a9; }
 button:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
 button:disabled { background: #30363d; color: #8b949e; cursor: default; }
-#terminal { flex: 1; min-height: 0; padding: 8px 4px 4px 10px; }
+#terminal { flex: 1; min-width: 0; min-height: 0; padding: 8px 4px 4px 10px; }
 footer { padding: 6px 12px; border-top: 1px solid #21262d; color: #8b949e; font-size: 12px; }
 footer a { color: #79c0ff; }

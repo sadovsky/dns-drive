@@ -66,9 +66,11 @@ async function txt(server, name) {
       stats.queries++;
       const response = await fetch(url, { headers: { accept: "application/dns-message" } });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const answer = txtAnswer(new Uint8Array(await response.arrayBuffer()));
+      const message = new Uint8Array(await response.arrayBuffer());
+      const answer = txtAnswer(message);
       if (!answer) throw new Error(`no TXT record at ${name}`);
       stats.bytes += answer.length;
+      logMessage("TXT", name, message.length);
       return answer;
     } catch (error) {
       if (attempt >= 3) throw error;
@@ -128,6 +130,25 @@ function decodeImage(bytes) {
 
 // ---- Page --------------------------------------------------------------------
 
+/** Add one DNS response to the side pane: record type, name, message size. */
+function logMessage(kind, name, bytes) {
+  const log = document.getElementById("log");
+  log.querySelector(".idle")?.remove();
+  const item = document.createElement("li");
+  const size = bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KiB` : `${bytes} B`;
+  for (const [cls, text] of [["kind", kind], ["name", name], ["size", size]]) {
+    const span = document.createElement("span");
+    span.className = cls;
+    span.textContent = text;
+    item.append(span);
+  }
+  item.title = name;
+  const pinned = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+  log.append(item);
+  while (log.childElementCount > 400) log.firstElementChild.remove();
+  if (pinned) log.scrollTop = log.scrollHeight;
+}
+
 const term = new Terminal({
   fontFamily: '"DejaVu Sans Mono", "Cascadia Mono", Menlo, Consolas, monospace',
   fontSize: 14,
@@ -141,11 +162,11 @@ fit.fit();
 addEventListener("resize", () => fit.fit());
 
 const button = document.getElementById("boot");
-const counters = document.getElementById("counters");
 const host = (url) => new URL(url).host;
 const kib = (n) => `${Math.round(n / 1024).toLocaleString()} KiB`;
 const showStats = () => {
-  counters.textContent = `${stats.queries.toLocaleString()} DNS queries · ${kib(stats.bytes)} received`;
+  document.getElementById("queries").textContent = stats.queries.toLocaleString();
+  document.getElementById("fetched").textContent = kib(stats.bytes);
 };
 
 term.write(
@@ -206,13 +227,15 @@ async function boot() {
 // Live SOA serial: poll while the tab is visible and flash when it moves.
 if (config.serial) {
   const badge = document.getElementById("serial");
+  const label = document.getElementById("serial-label");
+  label.textContent = `${config.serial.zone} serial`;
   let last = null;
   const poll = async () => {
     if (document.hidden) return;
     try {
       const serial = await soaSerial(config.serial);
-      badge.hidden = false;
-      badge.innerHTML = `${config.serial.zone} serial <b>${serial.toLocaleString()}</b>`;
+      badge.hidden = label.hidden = false;
+      badge.textContent = serial.toLocaleString();
       if (last !== null && serial !== last) {
         badge.classList.add("tick");
         setTimeout(() => badge.classList.remove("tick"), 1200);
