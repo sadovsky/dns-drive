@@ -208,6 +208,12 @@ $DNSDRIVE proxy --server http://127.0.0.1:8787/dns-query --listen 127.0.0.1:5454
 nsupdate -y hmac-sha256:$KEY_NAME:$KEY_SECRET         # then: server 127.0.0.1 5454
 ```
 
+Add `--log true` and the proxy prints one line per DNS message as it
+forwards it: each TXT query with its size, each UPDATE with its result. Point
+a VM at the proxy (`SERVER=tcp://10.0.2.2:5454`) to watch its disk I/O as DNS
+traffic. The demo video is recorded this way (`scripts/record-demo.py`): VM
+console on the left, the proxy's log and running totals on the right.
+
 To boot the kernel from DNS as well, store it and the initramfs on the
 Worker (again after every `build-boot.sh`), then use `run-uefi.sh` in place
 of `run-qemu.sh`. It takes the same `SERVER`, `RECORD` and `KEY_FILE`

@@ -259,7 +259,11 @@ impl Dns {
             match self.conn.get(&url, &self.host) {
                 Ok(body) => return txt_answer(&body),
                 Err(e) => {
-                    println!("dnsboot: query for {name} failed ({:?}), retry {}", e.status(), attempt + 1);
+                    // A server that closes after each response makes the
+                    // next request fail once; that first retry is routine.
+                    if attempt > 0 {
+                        println!("dnsboot: query for {name} failed ({:?}), retry {}", e.status(), attempt + 1);
+                    }
                     if let Ok(fresh) = Conn::new(self.nic) {
                         self.conn = fresh;
                     }
