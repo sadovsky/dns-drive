@@ -10,6 +10,11 @@ ordinary queries and written with RFC 2136 UPDATE messages signed with TSIG.
 It started as an excuse to implement RFC 2136 end to end: a client, and a
 server that runs on Cloudflare Workers.
 
+![demo](docs/demo.gif)
+
+([docs/demo.mp4](docs/demo.mp4) is the same recording as video. There is a
+write-up at [manvsmidi.com/projects/dns-drive](https://manvsmidi.com/projects/dns-drive/).)
+
 ## Four ways to put Linux in DNS
 
 | | Where the system lives | Size | Writable | DNS server needed |
@@ -255,3 +260,7 @@ zone its owner controls.
 | `tiny/` | Shell userland: one C file |
 | `multi/` | Parts userland: busybox option list and root files |
 | `scripts/` | build, run, publish and recording scripts |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
