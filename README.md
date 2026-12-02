@@ -187,6 +187,62 @@ Things learned about hosted DNS along the way:
 - Reads from the Worker need no key, so anyone with the URL can read a disk
   stored there.
 
+## Security considerations
+
+This is a demo, and it deliberately uses DNS for something DNS was not
+designed to do. The risks fall into two groups.
+
+**Weaknesses of this system itself**
+
+- **No integrity on what boots.** The read-only versions run whatever the
+  resolver returns, as root. Nothing is signed or hashed, and the zones are
+  not DNSSEC-validated by the client. Anyone who can alter the answers (the
+  DNS host, the resolver, or the network when plain TCP is used) controls
+  the machine. A real design would pin a hash of the image in the initramfs,
+  or use dm-verity with the root hash baked in.
+- **Reads are unauthenticated.** TSIG protects writes only. Disk contents are
+  readable by anyone who can reach the server and guess or enumerate names,
+  so nothing private belongs on such a disk. Reads over plain TCP can also
+  be observed and modified in transit.
+- **One shared secret.** The TSIG key grants write access to the whole zone.
+  Here it sits on the kernel command line, visible to every process in the
+  guest and in boot logs. There is no per-disk or per-client scoping, and no
+  key rotation.
+- **No replay or rollback protection beyond TSIG's time window.** A signed
+  UPDATE can be replayed within the fudge interval, and nothing stops a
+  server from serving an old version of the disk.
+- **No coordination between writers.** Two clients attached to one disk will
+  corrupt it. An attacker with the key can do the same on purpose.
+- **Availability and cost.** The public Worker endpoint answers anyone. It
+  can be queried heavily, and a leaked key lets someone fill its storage.
+  Large TXT records on a server that answers over UDP can also be abused to
+  amplify traffic towards third parties; the Worker avoids that by speaking
+  HTTPS only.
+
+**Why networks treat DNS as a channel to watch**
+
+DNS is allowed out of almost every network and is often inspected less than
+web traffic. A system that moves arbitrary data in and out through DNS
+records therefore looks, to a defender, the same as tooling that hides data
+transfer or code delivery inside DNS. The techniques here are long
+documented; the point of listing them is so they can be recognised:
+
+- bulk TXT traffic, very large TXT answers, or high-entropy record contents
+  and names under a single domain;
+- DNS UPDATE messages leaving a network that has no reason to send them;
+- DNS over HTTPS to endpoints other than the organisation's own resolver,
+  which hides the queries from DNS logging.
+
+Sensible controls are the usual ones: force clients through a resolver you
+log, block or alert on direct DNS and unapproved DoH, restrict who may send
+dynamic updates, and alert on the volume and entropy patterns above. If you
+run this project on a network you do not administer, expect it to trip
+those alerts, and ask first.
+
+It may also breach a DNS host's terms of service to use its zones as
+general file storage. The public demo here is a few hundred kilobytes in a
+zone its owner controls.
+
 ## Layout
 
 | Path | What |
