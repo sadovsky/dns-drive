@@ -11,11 +11,17 @@
 <body>
 <header>
   <strong>dns-drive</strong>
-  <button id="boot" type="button">Boot</button>
+  <span id="state">not booted</span>
   <span class="hint">Linux from DNS, in your browser</span>
 </header>
 <div id="panes">
-  <main id="terminal" aria-label="Linux terminal"></main>
+  <main id="stage">
+    <div id="terminal" aria-label="Linux terminal"></div>
+    <div id="start">
+      <button id="boot" type="button">▶&nbsp; Boot Linux from DNS</button>
+      <p>About 250 DNS queries, 8 MB. Nothing is installed.</p>
+    </div>
+  </main>
   <aside aria-label="DNS activity">
     <h2>DNS messages</h2>
     <ol id="log" aria-live="off"><li class="idle">waiting for DNS traffic …</li></ol>

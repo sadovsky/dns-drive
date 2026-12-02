@@ -55,16 +55,39 @@ aside h2 {
   aside { width: auto; height: 34%; border-left: 0; border-top: 1px solid #21262d; }
   header .hint { display: none; }
 }
+#state { color: #8b949e; }
+#state.running { color: #7ee787; }
+#stage { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; }
+/* The call to action sits over the lower part of the terminal until pressed. */
+#start {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding-top: 18%;
+  background: linear-gradient(#0d111700 35%, #0d1117cc 70%);
+  text-align: center;
+}
+#start[hidden] { display: none; }
+#start p { margin: 0; color: #8b949e; }
 button {
   font: inherit;
+  font-size: 20px;
   font-weight: 700;
   color: #0d1117;
   background: #ff4fa3;
   border: 0;
-  border-radius: 4px;
-  padding: 6px 18px;
-  box-shadow: 0 0 0 2px #ff4fa355, 0 0 14px #ff4fa388;
+  border-radius: 8px;
+  padding: 16px 34px;
+  box-shadow: 0 0 0 3px #ff4fa355, 0 0 32px #ff4fa3aa;
   cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled) { animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 7px #ff4fa333, 0 0 48px #ff4fa3; } }
 }
 button:hover:not(:disabled) { background: #ff7dbb; }
 button:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }

@@ -162,6 +162,8 @@ fit.fit();
 addEventListener("resize", () => fit.fit());
 
 const button = document.getElementById("boot");
+const start = document.getElementById("start");
+const state = document.getElementById("state");
 const host = (url) => new URL(url).host;
 const kib = (n) => `${Math.round(n / 1024).toLocaleString()} KiB`;
 const showStats = () => {
@@ -173,8 +175,8 @@ term.write(
   "\x1b[1;36mLinux from DNS, in your browser\x1b[0m\r\n\r\n" +
     `  kernel   ${config.kernel.name}\r\n           via ${host(config.kernel.server)}\r\n` +
     `  userland ${config.root.name}\r\n           via ${host(config.root.server)}\r\n\r\n` +
-    "Press \x1b[1mBoot\x1b[0m. Every byte of the system arrives as DNS TXT records;\r\n" +
-    "open the browser's network panel to watch the queries go by.\r\n",
+    "Every byte of the system arrives as DNS TXT records; the pane on the\r\n" +
+    "right lists each query as it happens.\r\n",
 );
 
 async function download(label, source) {
@@ -190,8 +192,8 @@ async function download(label, source) {
 }
 
 async function boot() {
-  button.disabled = true;
-  button.textContent = "Booting…";
+  start.hidden = true;
+  state.textContent = "fetching from DNS…";
   term.write("\r\n");
   const started = performance.now();
   try {
@@ -215,12 +217,14 @@ async function boot() {
     emulator.add_listener("serial0-output-byte", (byte) => term.write(Uint8Array.of(byte)));
     term.onData((data) => emulator.serial0_send(data));
     term.focus();
-    button.textContent = "Running";
+    state.textContent = "running";
+    state.className = "running";
     window.dnsdriveEmulator = emulator; // for poking at it from the console
   } catch (error) {
     term.write(`\r\n\x1b[1;31mdnsboot.js: ${error.message}\x1b[0m\r\n`);
-    button.disabled = false;
-    button.textContent = "Try again";
+    state.textContent = "failed";
+    button.textContent = "↻  Try again";
+    start.hidden = false;
   }
 }
 
