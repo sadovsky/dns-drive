@@ -12,6 +12,7 @@
 <header>
   <strong>dns-drive</strong>
   <button id="boot" type="button">Boot</button>
+  <span id="serial" hidden title="SOA serial of the read/write zone. It goes up by one for every DNS UPDATE, so it ticks whenever a VM somewhere writes to its DNS-backed disk."></span>
   <span id="counters" aria-live="polite">0 DNS queries</span>
 </header>
 <main id="terminal" aria-label="Linux terminal"></main>

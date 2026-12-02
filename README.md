@@ -1,5 +1,7 @@
 # dns-drive
 
+*This is what Big Hard Drive doesn't want you to know about Linux!*
+
 Linux that boots from DNS.
 
 A VM with no disk gets its system out of DNS TXT records. In the basic setup
@@ -32,6 +34,10 @@ WebAssembly. In the browser's network panel every request is a DNS lookup.
   resolver such as `cloudflare-dns.com`.
 - v86 emulates 32-bit x86 only, so the BusyBox image is built 32-bit. The
   same image also runs under the 64-bit kernel in QEMU.
+- The page also shows the read/write zone's SOA serial live. The server
+  raises it by one for every update, so it ticks whenever a VM anywhere
+  writes to its DNS-backed disk. `dnsdrive serial --server S --zone Z`
+  prints the same number.
 - The VM in the browser has no network, and the page is read-only: a
   signing key in a web page would be a key for everyone.
 

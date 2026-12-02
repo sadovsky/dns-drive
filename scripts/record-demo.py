@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Record the demo video: real VM sessions, rendered to docs/demo.mp4 and .gif.
 
-usage: scripts/record-demo.py WORKER_DOH_URL SHELL_RECORD BUSYBOX_RECORD
+usage: scripts/record-demo.py WORKER_DOH_URL SHELL_RECORD BUSYBOX_RECORD [BROWSER_DEMO_URL]
   e.g. scripts/record-demo.py https://NAME.workers.dev/dns-query shell.example.com linux.example.com
 Set KEY_FILE to the TSIG secret of the Worker. Needs ffmpeg, Pillow and pyte.
 Idle time (boots, network waits) is shortened on the recorded timeline.
@@ -11,8 +11,11 @@ import pyte
 from PIL import Image, ImageDraw, ImageFont
 
 WORKER, SHELL_RECORD, BUSYBOX_RECORD = sys.argv[1:4]
+BROWSER_URL = sys.argv[4] if len(sys.argv) > 4 else ""   # shown on the closing card
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+ZONE = os.environ.get("ZONE", "dnsdrive.test")
+DNSDRIVE = os.path.join(ROOT, "client/target/x86_64-unknown-linux-musl/release/dnsdrive")
 COLS, ROWS, FPS, MAX_GAP = 104, 30, 12, 0.7
 
 events = []   # (time on the video timeline, bytes written to the terminal)
@@ -46,6 +49,7 @@ def host(command, shown=None):
     out = subprocess.run(command, shell=True, capture_output=True, cwd=ROOT).stdout
     emit(out.replace(b"\n", b"\r\n"), 0.3)
     pause(1.5)
+    return out.decode("utf8", "replace").strip()
 
 
 class VM:
@@ -119,27 +123,39 @@ class VM:
 
 
 def record():
-    title("dns-drive: Linux that boots from DNS",
-          "The VM below has no disk. A kernel and a 2.5 MB initramfs boot locally;",
-          "everything else arrives as DNS TXT records.")
+    title("This is what Big Hard Drive doesn't want you to know about Linux!",
+          "",
+          "dns-drive: Linux that boots from DNS. The VM below has no disk.",
+          "Every byte of the system arrives as DNS TXT records.")
 
-    title("1. A read/write root filesystem in DNS",
-          "Alpine's ext4 root is ~560 TXT records on a DNS server running on Cloudflare Workers.",
+    plain = WORKER.replace("https://", "http://")
+    serial = "%s serial --server %s --zone %s" % (DNSDRIVE, WORKER, ZONE)
+    shown_serial = "dnsdrive serial --server %s --zone %s" % (WORKER, ZONE)
+    shown_uefi = "BOOT_SERVER=%s SERVER=%s scripts/run-uefi.sh" % (plain, WORKER)
+
+    title("1. Everything from DNS: kernel, initramfs and a writable disk",
+          "UEFI firmware starts a 52 KB loader. It pulls the kernel out of 240 TXT records on a",
+          "DNS server running on Cloudflare Workers. Alpine's root filesystem is ~560 more.",
           "Reads are TXT queries. Writes are RFC 2136 UPDATE messages signed with TSIG.")
-    shown = "SERVER=%s scripts/run-qemu.sh" % WORKER
-    vm = VM(shown, "#", SERVER=WORKER)
+    emit(b"\x1b[1;33m  The zone's SOA serial goes up by one with every update:\x1b[0m\r\n")
+    before = host(serial, shown_serial)
+    vm = VM(shown_uefi, "#", runner="run-uefi.sh", BOOT_SERVER=plain, SERVER=WORKER)
     vm.run("df -h / | tail -1")
     vm.run('echo "written to DNS at $(date)" > /root/note; sync', hold=2.5)
     vm.finish("poweroff")
-    emit(b"\r\n\x1b[1;33m  ... the machine is off. Boot it again: ...\x1b[0m\r\n\r\n")
-    pause(2)
-    vm = VM(shown, "#", SERVER=WORKER)
+    emit(("\r\n\x1b[1;33m  The machine is off. The write is in the zone: the serial was %s before.\x1b[0m\r\n" % before).encode())
+    host(serial, shown_serial)
+    emit(b"\x1b[1;33m  Boot it again:\x1b[0m\r\n")
+    pause(1.5)
+    vm = VM(shown_uefi, "#", runner="run-uefi.sh", BOOT_SERVER=plain, SERVER=WORKER)
     vm.run("cat /root/note", hold=3)
+    vm.run("uname -r; ls /sys/firmware/efi | head -3", hold=2.5)
     vm.finish("poweroff")
 
     title("2. A whole userland in ONE ordinary TXT record",
           "A 2.6 KB static binary with no C library: init and a shell with ls, cat, ps ...",
-          "Stored as plain text in a normal hosted DNS zone, fetched through 1.1.1.1.")
+          "Stored as plain text in a normal hosted DNS zone, fetched through 1.1.1.1.",
+          "(From here on a kernel boots locally and fetches the rest.)")
     host("dig +short +tcp TXT %s @1.1.1.1 | cut -c1-100 | head -4" % SHELL_RECORD)
     vm = VM("SERVER=tcp://1.1.1.1:53 RECORD=%s scripts/run-qemu.sh" % SHELL_RECORD, "$",
             SERVER="tcp://1.1.1.1:53", RECORD=SHELL_RECORD)
@@ -160,15 +176,9 @@ def record():
     vm.run("wget -q -O - http://example.com | grep -o '<title>.*</title>'", hold=2.5)
     vm.finish("poweroff")
 
-    plain = WORKER.replace("https://", "http://")
-    title("4. Even the kernel comes from DNS",
-          "Nothing of Linux is local now. UEFI firmware starts a 52 KB loader, which fetches",
-          "the kernel and initramfs from 240 TXT records, then boots the read/write root from 1.")
-    vm = VM("BOOT_SERVER=%s SERVER=%s scripts/run-uefi.sh" % (plain, WORKER), "#",
-            runner="run-uefi.sh", BOOT_SERVER=plain, SERVER=WORKER)
-    vm.run("cat /root/note", hold=2.5)
-    vm.run("uname -r; ls /sys/firmware/efi | head -3", hold=3)
-    vm.finish("poweroff")
+    if BROWSER_URL:
+        title("Or skip the VM: it also boots in a browser tab",
+              BROWSER_URL)
     pause(2)
 
 

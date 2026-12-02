@@ -16,15 +16,16 @@ function base64url(bytes) {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** A standard query for the TXT record set at `name`. */
-function txtQuery(name) {
+/** A standard query for records of `type` (16 = TXT, 6 = SOA) at `name`. */
+function query(name, type) {
   const out = [0, 0, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]; // id 0, as RFC 8484 suggests
   for (const label of name.split(".").filter(Boolean)) {
     out.push(label.length, ...new TextEncoder().encode(label));
   }
-  out.push(0, 0, 16, 0, 1);
+  out.push(0, 0, type, 0, 1);
   return new Uint8Array(out);
 }
+const txtQuery = (name) => query(name, 16);
 
 function skipName(msg, pos) {
   for (;;) {
@@ -103,6 +104,18 @@ async function fetchPayload({ server, name }, onProgress) {
     offset += part.length;
   }
   return out;
+}
+
+/** The SOA serial of `zone`, bypassing HTTP caches. */
+async function soaSerial({ server, zone }) {
+  const url = `${server}?dns=${base64url(query(zone, 6))}`;
+  const response = await fetch(url, { headers: { accept: "application/dns-message" }, cache: "no-store" });
+  const msg = new Uint8Array(await response.arrayBuffer());
+  if (!response.ok || ((msg[6] << 8) | msg[7]) === 0) throw new Error("no SOA");
+  const pos = skipName(msg, skipName(msg, 12) + 4);
+  const rdlen = (msg[pos + 8] << 8) | msg[pos + 9];
+  // SOA rdata ends with five 32-bit fields; the serial is the first of them.
+  return new DataView(msg.buffer, pos + 10 + rdlen - 20, 4).getUint32(0);
 }
 
 /** Hosted DNS only stores text, so images there are base64. */
@@ -188,6 +201,30 @@ async function boot() {
     button.disabled = false;
     button.textContent = "Try again";
   }
+}
+
+// Live SOA serial: poll while the tab is visible and flash when it moves.
+if (config.serial) {
+  const badge = document.getElementById("serial");
+  let last = null;
+  const poll = async () => {
+    if (document.hidden) return;
+    try {
+      const serial = await soaSerial(config.serial);
+      badge.hidden = false;
+      badge.innerHTML = `${config.serial.zone} serial <b>${serial.toLocaleString()}</b>`;
+      if (last !== null && serial !== last) {
+        badge.classList.add("tick");
+        setTimeout(() => badge.classList.remove("tick"), 1200);
+      }
+      last = serial;
+    } catch {
+      // The readout is decoration; stay quiet if the zone is unreachable.
+    }
+  };
+  poll();
+  setInterval(poll, 3000);
+  document.addEventListener("visibilitychange", poll);
 }
 
 button.addEventListener("click", boot);

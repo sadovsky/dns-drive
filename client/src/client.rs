@@ -119,6 +119,21 @@ impl Client {
         Ok(None)
     }
 
+    /// The zone's SOA serial, which the server bumps on every effective update.
+    pub fn soa_serial(&self) -> Res<u32> {
+        let id = self.id();
+        let resp = self.transport.exchange(&wire::build_query(id, &self.zone, wire::T_SOA)?)?;
+        let msg = wire::parse(&resp)?;
+        let soa = msg
+            .rrs
+            .iter()
+            .find(|rr| rr.section == 1 && rr.rtype == wire::T_SOA)
+            .ok_or(format!("no SOA for {}", self.zone))?;
+        // SOA rdata ends with five 32-bit fields; the serial is the first.
+        let tail = soa.rdata.len().checked_sub(20).ok_or("short SOA")?;
+        Ok(u32::from_be_bytes(soa.rdata[tail..tail + 4].try_into().unwrap()))
+    }
+
     /// Send one UPDATE, signed with TSIG, and check the signed response.
     pub fn update(&self, ops: &[Op]) -> Res<()> {
         let id = self.id();

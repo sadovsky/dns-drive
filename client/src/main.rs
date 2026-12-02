@@ -22,6 +22,7 @@ dnsdrive: a block device stored in DNS TXT records, written with RFC 2136 UPDATE
   dnsdrive put    --server S --zone Z --name N [--key NAME:SECRET] [--parts BYTES] FILE
                   (whole file in one TXT record, or split across p0.N, p1.N, ...)
   dnsdrive get    --server S --name N OUT
+  dnsdrive serial --server S --zone Z      (print the zone's SOA serial)
   dnsdrive proxy  --server S [--listen 127.0.0.1:5353]
 
 S is tcp://host:port (classic DNS over TCP) or an https:// DoH endpoint.
@@ -245,6 +246,10 @@ fn run() -> Res<()> {
         "push" => push(&args),
         "pull" => pull(&args),
         "proxy" => proxy(&args),
+        "serial" => {
+            println!("{}", args.client()?.soa_serial()?);
+            Ok(())
+        }
         "put" => put(&args),
         "get" => get(&args),
         "attach" => {

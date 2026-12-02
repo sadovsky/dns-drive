@@ -7,4 +7,7 @@ window.DNSDRIVE_CONFIG = {
   // The busybox image published with scripts/publish-cloudflare.sh, read
   // through a public resolver.
   root: { server: "https://cloudflare-dns.com/dns-query", name: "linux.example.com" },
+  // Optional: a zone whose SOA serial is shown live. It goes up by one for
+  // every RFC 2136 update, so it ticks while a VM writes to its disk.
+  serial: { server: "https://YOUR-WORKER.workers.dev/dns-query", zone: "dnsdrive.test" },
 };

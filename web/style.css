@@ -17,6 +17,10 @@ header {
   flex-wrap: wrap;
 }
 header strong { color: #56d4dd; font-weight: 700; }
+#serial { color: #8b949e; font-variant-numeric: tabular-nums; cursor: help; }
+#serial b { color: #e3b341; }
+#serial.tick b { color: #ffffff; text-shadow: 0 0 8px #e3b341; }
+@media (prefers-reduced-motion: no-preference) { #serial b { transition: color 0.8s, text-shadow 0.8s; } }
 #counters { color: #8b949e; margin-left: auto; font-variant-numeric: tabular-nums; }
 button {
   font: inherit;
