@@ -1,0 +1,4 @@
+
+  This Linux userland was assembled from about a hundred DNS TXT records.
+  Busybox: sh, vi, grep, sed, find, top, wget, ping ... run "busybox" for the list.
+

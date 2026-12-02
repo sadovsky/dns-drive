@@ -1,0 +1,5 @@
+
+  This root filesystem is a set of DNS TXT records.
+  Reads are DNS queries. Writes are RFC 2136 UPDATE messages signed with TSIG.
+  Try:  echo hello > /root/note; sync      then reboot and look again.
+

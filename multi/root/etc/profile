@@ -1,0 +1,3 @@
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root PS1='\h:\w\$ '
+cd /root
+cat /etc/motd

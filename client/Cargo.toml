@@ -1,0 +1,17 @@
+[package]
+name = "dnsdrive"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+base64 = "0.22"
+hmac = "0.12"
+libc = "0.2"
+sha2 = "0.10"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"

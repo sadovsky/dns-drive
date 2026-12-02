@@ -1,0 +1,201 @@
+# dns-drive
+
+Linux that boots from DNS.
+
+A VM with no disk loads a kernel and a 2.5 MB initramfs, then gets the rest
+of its system out of DNS TXT records. In the most complete version the root
+filesystem is a read/write disk whose blocks are TXT records, read with
+ordinary queries and written with RFC 2136 UPDATE messages signed with TSIG.
+
+It started as an excuse to implement RFC 2136 end to end: a client, and a
+server that runs on Cloudflare Workers.
+
+## Four ways to put Linux in DNS
+
+| | Where the system lives | Size | Writable | DNS server needed |
+|---|---|---|---|---|
+| **Disk** | ext4 image, one TXT record per 16 KiB chunk | 64 MiB disk, about 560 records | yes, via RFC 2136 | one you control (BIND, or the Worker here) |
+| **Record** | one TXT record with raw binary data | 57 KB of a 65,535-byte maximum | no | one that allows full-size records |
+| **Shell** | one plain-text TXT record | 2,280 characters | no | any hosted DNS, read through any resolver |
+| **Parts** | plain-text TXT records `p0.NAME`, `p1.NAME`, ... | 114 records of 2,200 characters | no | any hosted DNS, read through any resolver |
+
+- **Disk** runs Alpine with a persistent root: `apk add` works, files survive
+  a reboot, and `sync` returns only when the DNS server has acknowledged every
+  UPDATE.
+- **Record** shows the protocol ceiling. A DNS record holds at most 65,535
+  bytes, and busybox's shell alone compresses to 63 KB, so the userland is
+  sash, a standalone shell with file
+  tools built in.
+- **Shell** fits the limits of ordinary hosted DNS, where a record is a couple
+  of kilobytes of text. Its userland is `tiny/sh.c`: one 2.6 KB static binary
+  with no C library that is both init and a shell (`ls`, `cat`, `echo`, `cd`,
+  `ps`, `> file`).
+- **Parts** removes the size limit by splitting the image across names. This
+  one is busybox with `sh`, `vi`, `grep`, `sed`, `top`, `wget` and friends.
+
+The read-only versions unpack into RAM. Only **Disk** uses RFC 2136 at run
+time; the others use it (or the DNS host's API) just to publish.
+
+## How it boots
+
+```
+QEMU ── kernel + initramfs (local, the only local storage)
+          │  busybox, a few kernel modules, the dnsdrive client
+          │  DHCP, then read dnsdrive.* from the kernel command line
+          │
+          ├─ Disk:   dnsdrive attach /dev/nbd0 ── TXT queries / UPDATEs ──► DNS server
+          │          mount ext4, switch_root into Alpine
+          │
+          └─ Record, Shell, Parts:
+                     dnsdrive get NAME ── TXT queries ──► DNS server or public resolver
+                     unpack the cpio archive into tmpfs, switch_root
+```
+
+`dnsdrive` is one static Rust binary (about 2 MB) containing the DNS wire
+format, UPDATE and TSIG, a block device, and a DoH proxy. It speaks classic
+DNS over TCP (`tcp://host:port`) or DNS over HTTPS (`https://.../dns-query`).
+
+### The read/write disk
+
+- Chunk N of the disk is the TXT record `c<N hex>.<disk>.<zone>`; TXT strings
+  carry raw bytes. `_meta.<disk>.<zone>` holds the disk and chunk size.
+- A chunk of zeros is stored as no record at all, and NXDOMAIN reads as
+  zeros, so empty space costs nothing.
+- `dnsdrive attach` hands the kernel one end of a socketpair through the NBD
+  ioctls and serves block requests on the other end. There is no separate NBD
+  server or client.
+- Chunks are cached in RAM after the first read. Writes go to the cache and
+  background threads send them as UPDATEs: "delete RRset" then "add RR" in
+  one message, so each write is atomic on the server.
+- A flush from the kernel (`sync`, `fsync`, unmount) waits until the server
+  has acknowledged every pending UPDATE. Each response must carry a valid
+  TSIG or the write is retried.
+
+### The server on Cloudflare Workers
+
+`worker/` is an authoritative DNS server: DNS over HTTPS (RFC 8484) in front
+of a SQLite Durable Object that holds the zone.
+
+- RFC 2136 in full: zone section checks, all five prerequisite forms, the
+  update prescan, all four update forms, atomic application, and a SOA serial
+  that goes up by one for each update that changes something.
+- RFC 8945 TSIG with hmac-sha256: updates must be signed, responses are
+  signed, with BADKEY, BADSIG and BADTIME handled as the RFC describes.
+- Workers cannot listen on port 53, so the transport is HTTPS. The messages
+  are ordinary DNS wire format, and `dnsdrive proxy` exposes the Worker on a
+  local UDP/TCP port so stock `dig` and `nsupdate` can talk to it.
+- Compared against BIND 9.18 with `nsupdate`, result codes matched for every
+  operation tried. Known differences are cosmetic: no NS records in positive
+  answers, no rotation of records, names inside record data are lower-cased.
+- Not implemented: wildcards, delegations, DNSSEC, zone transfers, NOTIFY.
+
+## Build
+
+Needs Linux with: Rust plus the `x86_64-unknown-linux-musl` target, `gcc`,
+`bwrap`, `fakeroot`, `mke2fs`, `cpio`, `xz`, QEMU and BIND 9
+(`apt install qemu-system-x86 bind9`; no root is needed otherwise).
+
+```sh
+scripts/fetch-tools.sh        # Alpine kernel, busybox, and a gcc build root
+(cd client && CC_x86_64_unknown_linux_musl=gcc \
+    cargo build --release --target x86_64-unknown-linux-musl)
+scripts/build-boot.sh         # initramfs, and the ext4 root image for Disk
+scripts/build-single.sh       # Record: build/single.cpio.xz
+scripts/build-tiny.sh         # Shell:  build/tiny.txt
+scripts/build-multi.sh        # Parts:  build/multi.txt
+```
+
+## Run locally against BIND
+
+```sh
+scripts/bind.sh --fresh       # terminal 1: BIND on 127.0.0.1:5353, zone dnsdrive.test
+. scripts/env.sh              # terminal 2: sets $DNSDRIVE, $ZONE and the TSIG key
+B=tcp://127.0.0.1:5353
+```
+
+| Version | Publish | Boot |
+|---|---|---|
+| Disk | `$DNSDRIVE push --server $B --zone $ZONE build/root.img` | `scripts/run-qemu.sh` |
+| Record | `$DNSDRIVE put --server $B --zone $ZONE --name os.$ZONE build/single.cpio.xz` | `RECORD=os.$ZONE scripts/run-qemu.sh` |
+| Shell | `$DNSDRIVE put --server $B --zone $ZONE --name tiny.$ZONE build/tiny.txt` | `RECORD=tiny.$ZONE scripts/run-qemu.sh` |
+| Parts | `$DNSDRIVE put --server $B --zone $ZONE --name multi.$ZONE --parts 2200 build/multi.txt` | `RECORD=multi.$ZONE scripts/run-qemu.sh` |
+
+`Ctrl-A X` quits QEMU. In the Disk version try
+`echo hi > /root/note; sync`, power off, boot again, and read it back; watch
+`dig @127.0.0.1 -p 5353 dnsdrive.test SOA` to see the serial climb.
+`$DNSDRIVE pull --server $B --zone $ZONE out.img` reads the disk back out of
+DNS. `scripts/vm-run.py` drives the VM non-interactively.
+
+## Run against the Worker
+
+```sh
+cd worker && npm install && npx wrangler dev          # http://127.0.0.1:8787/dns-query
+```
+
+Use `--server http://127.0.0.1:8787/dns-query` for publishing and
+`SERVER=http://10.0.2.2:8787/dns-query` for booting (10.0.2.2 is the host as
+seen from the VM). For `dig` and `nsupdate`:
+
+```sh
+$DNSDRIVE proxy --server http://127.0.0.1:8787/dns-query --listen 127.0.0.1:5454
+nsupdate -y hmac-sha256:$KEY_NAME:$KEY_SECRET         # then: server 127.0.0.1 5454
+```
+
+To deploy, put a fresh base64 secret in a file as `TSIG_SECRET=...` and run
+`npx wrangler deploy --secrets-file FILE`. Then use
+`https://<name>.<account>.workers.dev/dns-query` as the server, with
+`KEY_FILE` pointing at a file holding the same secret.
+
+## Publish to hosted DNS
+
+The Shell and Parts payloads are base64 text, so they fit any DNS host.
+For a zone on Cloudflare:
+
+```sh
+scripts/publish-cloudflare.sh example.com linux.example.com build/multi.txt
+SERVER=tcp://1.1.1.1:53 RECORD=linux.example.com scripts/run-qemu.sh
+scripts/unpublish-cloudflare.sh example.com linux.example.com
+```
+
+A payload that fits one record goes to the name itself. A larger one becomes
+`p0.NAME`, `p1.NAME`, ... with `dnsdrive-parts=N` at `NAME`.
+
+Things learned about hosted DNS along the way:
+
+- Cloudflare's hosted DNS does not accept RFC 2136 updates; records change
+  only through its API. The same is true of Route 53.
+- Cloudflare documents a 4 KB limit per record, but its API accepted 2,300
+  characters of TXT content and refused 2,600, hence 2,200 per part.
+- A new free zone holds 200 records, so Parts tops out around 300 KB of
+  compressed image there.
+- Responses of a couple of kilobytes need TCP. `dig` needs `+tcp` and a
+  resolver that answers on TCP, for example `@1.1.1.1`.
+
+## Limits
+
+- The kernel and initramfs are local. DNS is the storage, not the firmware.
+- The Disk client talks straight to the authoritative server. It has one
+  writer: nothing stops two VMs from attaching the same disk and corrupting
+  it.
+- The ext4 image has no journal, to save UPDATEs. Losing power mid-write may
+  need `e2fsck`.
+- The whole disk can end up cached in guest RAM.
+- Only UPDATE responses are authenticated. Reads are not, so use DoH or a
+  trusted network for the Disk version. The read-only versions trust the
+  resolver.
+- The TSIG secret is passed on the kernel command line.
+- Reads from the Worker need no key, so anyone with the URL can read a disk
+  stored there.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `client/` | `dnsdrive`: wire format, UPDATE, TSIG, NBD block device, DoH proxy |
+| `worker/` | the DNS server for Cloudflare Workers |
+| `boot/` | the initramfs `init` |
+| `rootfs-overlay/` | files added to Alpine for the Disk version |
+| `single/` | Record userland: sash plus a small init |
+| `tiny/` | Shell userland: one C file |
+| `multi/` | Parts userland: busybox option list and root files |
+| `scripts/` | build, run, publish and recording scripts |

@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dns-drive",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Non-secret configuration. The TSIG secret itself is a secret
+  // (wrangler secret put TSIG_SECRET; .dev.vars for local dev).
+  "vars": {
+    "ZONE_NAME": "dnsdrive.test",
+    "TSIG_KEY_NAME": "dnsdrive-key"
+  },
+  "secrets": { "required": ["TSIG_SECRET"] },
+
+  // One SQLite-backed Durable Object holds the whole zone (the zone is the
+  // unit of atomicity for RFC 2136 UPDATE). It is addressed by zone name.
+  "durable_objects": {
+    "bindings": [{ "name": "ZONE", "class_name": "ZoneStore" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ZoneStore"] }],
+
+  "dev": { "port": 8787, "ip": "127.0.0.1" },
+
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  }
+}

@@ -1,0 +1,75 @@
+#!/bin/busybox sh
+# Stage one of the DNS distro. Everything after this script comes from DNS.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+
+for arg in $(cat /proc/cmdline); do
+    case "$arg" in
+        dnsdrive.server=*) server="${arg#*=}" ;;
+        dnsdrive.zone=*) zone="${arg#*=}" ;;
+        dnsdrive.disk=*) disk="${arg#*=}" ;;
+        dnsdrive.key=*) key="${arg#*=}" ;;
+        dnsdrive.record=*) record="${arg#*=}" ;;
+    esac
+done
+disk="${disk:-root}"
+
+fail() {
+    echo "dnsdrive: $1; dropping to a shell"
+    exec sh
+}
+[ -n "$server" ] || fail "dnsdrive.server= is required on the kernel command line"
+[ -n "$zone$record" ] || fail "dnsdrive.zone= or dnsdrive.record= is required on the kernel command line"
+
+# crc32c is only a soft dependency of ext4, so it has to be named.
+for module in virtio_net af_packet nbd crc32c_generic ext4; do
+    modprobe "$module" || fail "cannot load $module"
+done
+
+ip link set lo up
+ip link set eth0 up
+udhcpc -i eth0 -q -n -t 10 -s /etc/udhcpc.sh >/dev/null 2>&1 || fail "no DHCP lease"
+
+if [ -n "$record" ]; then
+    # Single-record mode: the whole root filesystem is one TXT record holding
+    # an xz-compressed cpio archive. Unpack it into RAM and run it.
+    echo "dnsdrive: fetching the root filesystem from TXT records at $record via $server"
+    dnsdrive get --server "$server" --name "$record" /tmp/record || fail "cannot fetch $record"
+    mount -t tmpfs -o mode=755 tmpfs /newroot
+    # The payload is an xz or gzip cpio archive, either raw or (for DNS hosts
+    # that only store text) base64.
+    magic() { od -An -tx1 -N2 "$1" | tr -d ' '; }
+    case "$(magic /tmp/record)" in
+        fd37 | 1f8b) ;;
+        *) base64 -d /tmp/record > /tmp/decoded && mv /tmp/decoded /tmp/record ;;
+    esac
+    case "$(magic /tmp/record)" in
+        fd37) unxz -c /tmp/record ;;
+        1f8b) gunzip -c /tmp/record ;;
+    esac | (cd /newroot && cpio -idm 2>/dev/null)
+    [ -x /newroot/init ] || fail "the record holds no /init"
+    [ -d /newroot/etc ] && cp /etc/resolv.conf /newroot/etc/resolv.conf
+    mount --move /proc /newroot/proc
+    mount --move /sys /newroot/sys
+    mount --move /dev /newroot/dev
+    exec switch_root /newroot /init
+fi
+
+echo "dnsdrive: mounting root from DNS zone $zone (disk $disk) via $server"
+DNSDRIVE_KEY="$key" dnsdrive attach --server "$server" --zone "$zone" --disk "$disk" /dev/nbd0 &
+tries=0
+while [ "$(cat /sys/block/nbd0/size)" = 0 ]; do
+    tries=$((tries + 1))
+    [ "$tries" -gt 300 ] && fail "block device did not appear"
+    sleep 0.1
+done
+
+mount -t ext4 -o noatime /dev/nbd0 /newroot || fail "cannot mount root"
+cmp -s /etc/resolv.conf /newroot/etc/resolv.conf || cp /etc/resolv.conf /newroot/etc/resolv.conf
+mount --move /proc /newroot/proc
+mount --move /sys /newroot/sys
+mount --move /dev /newroot/dev
+exec switch_root /newroot /sbin/init

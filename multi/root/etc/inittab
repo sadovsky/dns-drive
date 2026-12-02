@@ -1,0 +1,3 @@
+ttyS0::respawn:/bin/sh -l
+::ctrlaltdel:/sbin/reboot
+::shutdown:/bin/sync

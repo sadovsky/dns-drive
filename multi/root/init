@@ -1,0 +1,7 @@
+#!/bin/busybox sh
+# First process of the multi-record system: create the applet links (cheaper
+# than shipping them in the archive) and hand over to busybox init.
+/bin/busybox mkdir -p /sbin /usr/bin /usr/sbin /root /tmp /etc
+/bin/busybox --install -s
+hostname dnslinux
+exec /sbin/init
