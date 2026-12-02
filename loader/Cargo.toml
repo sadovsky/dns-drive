@@ -1,0 +1,15 @@
+[package]
+name = "dnsboot"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+uefi = { version = "0.41", features = ["alloc", "global_allocator", "panic_handler", "logger"] }
+
+uefi-raw = "0.17"
+log = "0.4"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"

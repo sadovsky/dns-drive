@@ -49,13 +49,13 @@ def host(command, shown=None):
 
 
 class VM:
-    def __init__(self, shown, prompt, **env):
+    def __init__(self, shown, prompt, runner="run-qemu.sh", **env):
         emit(b"\x1b[1;32mhost$\x1b[0m ")
         for ch in shown:
             emit(ch.encode(), 0.03)
         emit(b"\r\n", 0.4)
         self.prompt = prompt.encode()
-        self.proc = subprocess.Popen([os.path.join(HERE, "run-qemu.sh")], stdin=subprocess.PIPE,
+        self.proc = subprocess.Popen([os.path.join(HERE, runner)], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      env={**os.environ, **env})
         self.seen = b""
@@ -155,6 +155,16 @@ def record():
     vm.run("ls /bin | wc -l; ps | head -4")
     vm.run("echo hello dns | tr a-z A-Z | sed 's/DNS/from DNS/'")
     vm.run("wget -q -O - http://example.com | grep -o '<title>.*</title>'", hold=2.5)
+    vm.finish("poweroff")
+
+    plain = WORKER.replace("https://", "http://")
+    title("4. Even the kernel comes from DNS",
+          "Nothing of Linux is local now. UEFI firmware starts a 52 KB loader, which fetches",
+          "the kernel and initramfs from 240 TXT records, then boots the read/write root from 1.")
+    vm = VM("BOOT_SERVER=%s SERVER=%s scripts/run-uefi.sh" % (plain, WORKER), "#",
+            runner="run-uefi.sh", BOOT_SERVER=plain, SERVER=WORKER)
+    vm.run("cat /root/note", hold=2.5)
+    vm.run("uname -r; ls /sys/firmware/efi | head -3", hold=3)
     vm.finish("poweroff")
     pause(2)
 

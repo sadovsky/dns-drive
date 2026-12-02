@@ -2,8 +2,9 @@
 # Download the third-party pieces into tools/ (no root needed):
 #   - the Alpine "virt" kernel and its modules, a static busybox, the minirootfs
 #   - an Alpine build root with gcc, for compiling the single-record userland
-# QEMU and BIND are not fetched here: install them (apt install
-# qemu-system-x86 bind9) or unpack the .debs under tools/qemu and tools/bind.
+# QEMU, UEFI firmware and BIND are not fetched here: install them (apt install
+# qemu-system-x86 ovmf bind9) or unpack the .debs under tools/qemu, tools/ovmf
+# and tools/bind.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 MIRROR="${MIRROR:-https://dl-cdn.alpinelinux.org/alpine/v3.22}"

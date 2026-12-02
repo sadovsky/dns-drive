@@ -3,6 +3,7 @@
 
 usage: scripts/vm-run.py TIMEOUT_SECONDS 'command' ...
 Environment is passed through to run-qemu.sh (SERVER, RECORD, ...).
+RUNNER picks the launcher (run-qemu.sh, or run-uefi.sh to load the kernel from DNS).
 PROMPT is the last character of the guest prompt (default '#'), END the
 command that shuts the guest down (default 'poweroff').
 """
@@ -12,7 +13,7 @@ timeout = int(sys.argv[1])
 cmds = sys.argv[2:] + [os.environ.get("END", "poweroff")]
 prompt = os.environ.get("PROMPT", "#").encode()
 here = os.path.dirname(os.path.abspath(__file__))
-vm = subprocess.Popen([os.path.join(here, "run-qemu.sh")], stdin=subprocess.PIPE,
+vm = subprocess.Popen([os.path.join(here, os.environ.get("RUNNER", "run-qemu.sh"))], stdin=subprocess.PIPE,
                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 seen, mark, start = b"", 0, time.time()
 while time.time() - start < timeout and vm.poll() is None:

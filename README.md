@@ -2,8 +2,10 @@
 
 Linux that boots from DNS.
 
-A VM with no disk loads a kernel and a 2.5 MB initramfs, then gets the rest
-of its system out of DNS TXT records. In the most complete version the root
+A VM with no disk gets its system out of DNS TXT records. In the basic setup
+a kernel and a 2.5 MB initramfs boot locally and fetch the rest; with the
+UEFI loader in `loader/`, the kernel and initramfs come from DNS as well and
+the only local code is a 52 KB boot program. In the most complete version the root
 filesystem is a read/write disk whose blocks are TXT records, read with
 ordinary queries and written with RFC 2136 UPDATE messages signed with TSIG.
 
@@ -56,6 +58,33 @@ QEMU ── kernel + initramfs (local, the only local storage)
                      unpack the cpio archive into tmpfs, switch_root
 ```
 
+### The kernel from DNS too
+
+`loader/` is `dnsboot.efi`, a 52 KB UEFI program with no Linux in it. The
+firmware starts it; it brings up the network with the firmware's own TCP/IP
+stack, fetches the kernel and the initramfs from TXT records (the same
+`p0.NAME`, `p1.NAME` scheme, 60 KB of raw binary per record), and starts the
+kernel through its EFI entry point, handing it the initramfs over the
+`LoadFile2` protocol. From there the boot continues exactly as above, so any
+of the four versions can follow.
+
+```
+UEFI firmware ── dnsboot.efi (local, 52 KB)
+                   │  DHCP, then about 240 TXT queries ──► DNS server
+                   └─ start the kernel with the initramfs ── continues as above
+```
+
+- Queries are DNS wire format in HTTP GETs (the RFC 8484 `?dns=` form) over
+  plain HTTP, because stock firmware trusts no TLS certificates. That means
+  the kernel is fetched without any integrity protection.
+- The stock Alpine kernel and the initramfs are 14 MB together: 240 records
+  on a server that allows full-size records. On hosted DNS they would need
+  about 8,700 records, so this part needs the Worker or BIND behind an HTTP
+  front end.
+- Under QEMU's user networking the firmware's hostname lookup times out, so
+  `scripts/run-uefi.sh` resolves the server on the host and passes the
+  address to the loader, which still sends the right `Host` header.
+
 `dnsdrive` is one static Rust binary (about 2 MB) containing the DNS wire
 format, UPDATE and TSIG, a block device, and a DoH proxy. It speaks classic
 DNS over TCP (`tcp://host:port`) or DNS over HTTPS (`https://.../dns-query`).
@@ -96,9 +125,10 @@ of a SQLite Durable Object that holds the zone.
 
 ## Build
 
-Needs Linux with: Rust plus the `x86_64-unknown-linux-musl` target, `gcc`,
-`bwrap`, `fakeroot`, `mke2fs`, `cpio`, `xz`, QEMU and BIND 9
-(`apt install qemu-system-x86 bind9`; no root is needed otherwise).
+Needs Linux with: Rust plus the `x86_64-unknown-linux-musl` and
+`x86_64-unknown-uefi` targets, `gcc`, `bwrap`, `fakeroot`, `mke2fs`, `cpio`,
+`xz`, QEMU, UEFI firmware and BIND 9 (`apt install qemu-system-x86 ovmf
+bind9`; no root is needed otherwise).
 
 ```sh
 scripts/fetch-tools.sh        # Alpine kernel, busybox, and a gcc build root
@@ -108,6 +138,7 @@ scripts/build-boot.sh         # initramfs, and the ext4 root image for Disk
 scripts/build-single.sh       # Record: build/single.cpio.xz
 scripts/build-tiny.sh         # Shell:  build/tiny.txt
 scripts/build-multi.sh        # Parts:  build/multi.txt
+(cd loader && cargo build --release)    # dnsboot.efi, the UEFI loader
 ```
 
 ## Run locally against BIND
@@ -146,6 +177,18 @@ $DNSDRIVE proxy --server http://127.0.0.1:8787/dns-query --listen 127.0.0.1:5454
 nsupdate -y hmac-sha256:$KEY_NAME:$KEY_SECRET         # then: server 127.0.0.1 5454
 ```
 
+To boot the kernel from DNS as well, store it and the initramfs on the
+Worker (again after every `build-boot.sh`), then use `run-uefi.sh` in place
+of `run-qemu.sh`. It takes the same `SERVER`, `RECORD` and `KEY_FILE`
+settings, plus `BOOT_SERVER` for where the kernel lives:
+
+```sh
+W=http://127.0.0.1:8787/dns-query
+$DNSDRIVE put --server $W --zone $ZONE --name kernel.$ZONE --parts 60000 build/vmlinuz
+$DNSDRIVE put --server $W --zone $ZONE --name initrd.$ZONE --parts 60000 build/initramfs.gz
+scripts/run-uefi.sh                                   # BOOT_SERVER defaults to the local Worker
+```
+
 To deploy, put a fresh base64 secret in a file as `TSIG_SECRET=...` and run
 `npx wrangler deploy --secrets-file FILE`. Then use
 `https://<name>.<account>.workers.dev/dns-query` as the server, with
@@ -178,7 +221,9 @@ Things learned about hosted DNS along the way:
 
 ## Limits
 
-- The kernel and initramfs are local. DNS is the storage, not the firmware.
+- Something local always runs first: the kernel and initramfs, or with the
+  UEFI loader just `dnsboot.efi`. No firmware can fetch a boot image from
+  TXT records by itself.
 - The Disk client talks straight to the authoritative server. It has one
   writer: nothing stops two VMs from attaching the same disk and corrupting
   it.
@@ -200,7 +245,8 @@ designed to do. The risks fall into two groups.
 **Weaknesses of this system itself**
 
 - **No integrity on what boots.** The read-only versions run whatever the
-  resolver returns, as root. Nothing is signed or hashed, and the zones are
+  resolver returns, as root, and the UEFI loader runs whatever kernel it is
+  given over plain HTTP. Nothing is signed or hashed, and the zones are
   not DNSSEC-validated by the client. Anyone who can alter the answers (the
   DNS host, the resolver, or the network when plain TCP is used) controls
   the machine. A real design would pin a hash of the image in the initramfs,
@@ -254,6 +300,7 @@ zone its owner controls.
 |---|---|
 | `client/` | `dnsdrive`: wire format, UPDATE, TSIG, NBD block device, DoH proxy |
 | `worker/` | the DNS server for Cloudflare Workers |
+| `loader/` | `dnsboot.efi`: UEFI program that loads the kernel and initramfs from DNS |
 | `boot/` | the initramfs `init` |
 | `rootfs-overlay/` | files added to Alpine for the Disk version |
 | `single/` | Record userland: sash plus a small init |
